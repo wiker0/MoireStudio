@@ -4,10 +4,10 @@
 #
 # Project: MoireStudio: A Universal Twisted Electronic Structure Calculation Package
 # File: driver.py
-# Version: 1.0.0
+# Version: 1.0.4
 # Authors: Junxi Yu <junxiyu@bit.edu.cn>, Yichen Liu <liuyichen@bit.edu.cn>, Cheng-cheng Liu <ccliu@bit.edu.cn>
 # Affiliation: Beijing Institute of Technology (BIT), Beijing, China
-# Created: 2025-11-14
+# Created: 2026-4-6
 # Description:
 #   CLI entry for running geometry (struc.*), tight-binding (tb.*),
 #   and continuum k·p (kp.*) tasks with JSON inputs.
@@ -21,7 +21,7 @@
 # Repository: https://github.com/your-org/your-repo (placeholder)
 # Issue tracker: https://github.com/your-org/your-repo/issues
 #
-# Python: >= 3.9
+# Python: >= 3.10
 # Required deps: numpy, scipy, matplotlib
 # Optional deps: MKL/BLAS (performance), wannier90 (I/O interface)
 #
@@ -83,6 +83,7 @@ from .read_tb_model import (
     read_fermi_energy,
     read_mono,
     read_POSCAR,
+    gen_atom_range_list
 )
 from .solver import solve_all, solve_all_parallel, solve_low_energy_streaming_parallel
 from .tb_parameter import gen_tb_parameter
@@ -106,7 +107,7 @@ if plat_name == "linux":
 else:
     mp_start_de = "spawn"
 
-__VERSION__ = "1.0.0"  # Keep in sync with header
+__VERSION__ = "1.0.4"  # Keep in sync with header
 _PRB_DOI = "10.1103/PhysRevB.111.075434"
 _CPC_DOI = "TBD"
 
@@ -116,7 +117,7 @@ _ASCII = r"""
  | |\/| |/ _ \| || '__/ _ \ \___ \ _  __| | | |/ _` | |/ _ \ 
  | |  | | (_) | || | |  __/  ___) | | |_| |_| | (_| | | (_) |
  |_|  |_|\___/|_||_|  \___| |____/   \__|\__,_|\__,_|_|\___/ 
-                                                       1.0.0
+                                                       1.0.4
 """
 
 
@@ -762,7 +763,7 @@ class InputConfig:
             self.tb.get("k_path", [[0, 0], [0.5, 0], [1 / 3, 1 / 3], [0, 0]]),
             dtype=float,
         )
-        nk = int(self.tb.get("nk", 121))
+        nk = self.tb.get("nk", 121)
         return path, nk
 
     def tb_band_plot(self) -> Tuple[Optional[List[str]], Optional[List[float]]]:
@@ -818,6 +819,8 @@ def read_tb_data(cfg: InputConfig):
             pos_path, pos_prefix = cfg.io_in_pos()
             if read_layer == "bilayer":
                 bilayer_model = read_POSCAR(pos_path, pos_prefix, ifmodel=True)
+                atom_range_list = gen_atom_range_list(bilayer_model)
+                bilayer_model.change_range(atom_range_list)
                 mono_t, mono_b, h0, d0 = devide2mono(bilayer_model)
                 r0 = None
             else:

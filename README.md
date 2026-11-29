@@ -2,6 +2,8 @@
 
 MoireStudio is a general-purpose toolkit for **twisted / moiré electronic-structure calculations**.
 
+This repository contains **MoireStudio 1.0.4**, matching the [1.0.4 release on PyPI](https://pypi.org/project/MoireStudio/1.0.4/).
+
 It integrates:
 
 - **Geometry**: commensurate-angle search, moiré supercell generation (POSCAR-based), moiré point visualization
@@ -26,8 +28,8 @@ It integrates:
 
 ## Requirements
 
-- Python ≥ 3.9
-- Core dependencies: `numpy`, `scipy`, `matplotlib`
+- Python ≥ 3.10
+- Core dependencies: `numpy>=1.23`, `scipy>=1.9`, `matplotlib>=3.7` (installed automatically by pip)
 
 For best performance, use a NumPy/SciPy build linked against optimized BLAS/LAPACK (e.g., MKL/OpenBLAS).
 
@@ -35,25 +37,29 @@ For best performance, use a NumPy/SciPy build linked against optimized BLAS/LAPA
 
 ### Option A: package install (recommended)
 
-From the repository root:
+Install or upgrade from PyPI:
 
 ```bash
-pip install moirestudio-1.0.0-py3-none-any.whl
+python -m pip install --upgrade MoireStudio
 ```
 
-### Option B: script execution
+To install this specific release, use `python -m pip install MoireStudio==1.0.4`.
 
-You can run it directly in the folder where input.json exists
+### Option B: install from source
+
+From the repository root, install the local source:
 
 ```bash
-MoireStudio
+python -m pip install .
 ```
 
-If you keep a script-style layout, you can run:
+Both installation methods provide the `moirestudio` command. Check the installed version with:
 
 ```bash
-python driver.py --input input.json
+moirestudio --version
 ```
+
+The Python import name is lowercase: `import moirestudio`. The package is located under `src/moirestudio/`.
 
 ## Quick start
 
@@ -62,7 +68,7 @@ python driver.py --input input.json
 3) Run:
 
 ```bash
-python driver.py --input input.json
+moirestudio --input input.json
 ```
 
 The default output directory is `./outputs` (override with `io.output_dir`).
@@ -72,11 +78,11 @@ The default output directory is `./outputs` (override with `io.output_dir`).
 Typical commands:
 
 ```bash
-python driver.py --input input.json
-python driver.py --input input.json --quiet
-python driver.py --input input.json --no-color
-python driver.py --version
-python driver.py --cite
+moirestudio --input input.json
+moirestudio --input input.json --quiet
+moirestudio --input input.json --no-color
+moirestudio --version
+moirestudio --cite
 ```
 
 ## Input file: `input.json`
@@ -242,6 +248,18 @@ Chern number (`task="chern"`):
 
 ## Examples
 
+The example inputs and supporting data are distributed separately in [`examples.zip`](examples.zip). They are not included in the PyPI package.
+
+After installing MoireStudio, extract the archive from the repository root and run a self-contained k·p example:
+
+```bash
+python -m zipfile -e examples.zip .
+cd examples/kp/TBG/simple_band
+moirestudio --input input.json
+```
+
+Run each example from its own directory so that relative input paths resolve correctly. Figures, band data, and run metadata are written to the configured output directory, usually `./outputs`; generated structure files are written to the working directory. Other examples may use data elsewhere in the extracted `examples/` directory; keep that directory structure intact.
+
 ### A) Geometry: generate moiré structure
 
 ```json
@@ -389,7 +407,7 @@ Band / k-path:
 
 Geometry:
 
-- `POSCAR` (generated/copy depending on task)
+- `POSCAR_<angle>.vasp` in the working directory (or `POSCAR_<angle>_relaxed.vasp` for a relaxed structure)
 - moiré points figure (e.g., `moire_points.pdf`)
 - `commensurate_angle.txt` and `comm_angles.pdf` (for `task="find_com"`)
 

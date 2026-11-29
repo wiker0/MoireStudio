@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "MoireStudio"
-version = "1.0.0"
+version = "1.0.4"
 description = "Universal Twisted Electronic Structure Calculation Package"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -17,11 +17,11 @@ dependencies = [
 ]
 
 [project.scripts]
-MoireStudio = "MoireStudio.driver:main"
-Moirestudio = "MoireStudio.driver:main"   
-moireStudio = "MoireStudio.driver:main"  
-moirestudio = "MoireStudio.driver:main"  
-MOIRESTUDIO = "MoireStudio.driver:main"  
+MoireStudio = "moirestudio.driver:main"
+Moirestudio = "moirestudio.driver:main"   
+moireStudio = "moirestudio.driver:main"  
+moirestudio = "moirestudio.driver:main"  
+MOIRESTUDIO = "moirestudio.driver:main"  
 
 [tool.setuptools.packages.find]
 where = ["src"]
