@@ -423,7 +423,30 @@ Reproducibility:
 
 ## How to cite
 
-- Method paper: **Phys. Rev. B 111, 075434 (2025)**, **arXiv:2509.13114**
+Please cite the following three published papers when using MoireStudio in your research:
+
+1. **General electronic-structure method**
+
+   Junxi Yu, Shifeng Qian, and Cheng-Cheng Liu, "General electronic structure calculation method for twisted systems," *Physical Review B* **111**, 075434 (2025).
+   DOI: [10.1103/PhysRevB.111.075434](https://doi.org/10.1103/PhysRevB.111.075434)
+
+2. **Relaxation theory and its electronic-structure effects**
+
+   Junxi Yu, Bingbing Wang, and Cheng-Cheng Liu, "Theory of relaxation and its effects on the electronic structure in twisted systems," *Physical Review B* **113**, 245118 (2026).
+   DOI: [10.1103/393w-4sdt](https://doi.org/10.1103/393w-4sdt)
+
+3. **MoireStudio software package**
+
+   Junxi Yu, Yichen Liu, and Cheng-Cheng Liu, "MoireStudio: A universal twisted electronic structure calculation package," *Computer Physics Communications* **326**, 110216 (2026).
+   DOI: [10.1016/j.cpc.2026.110216](https://doi.org/10.1016/j.cpc.2026.110216)
+
+Ready-to-use BibTeX entries for all three papers are provided in [`CITATION.bib`](CITATION.bib). Copy this file into your manuscript project and include it in the bibliography using your journal's LaTeX template. Cite the papers with:
+
+```latex
+\cite{Yu2025TwistedSystems,Yu2026Relaxation,Yu2026MoireStudio}
+```
+
+[`CITATION.cff`](CITATION.cff) supplies citation metadata for GitHub's **Cite this repository** action. That action presents the CPC software paper as the preferred citation; use `CITATION.bib` to obtain the complete set of three references.
 
 ## Troubleshooting
 
