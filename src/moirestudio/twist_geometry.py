@@ -104,7 +104,7 @@ class TwistGeometry:
         # Store interlayer distances
         self._d_AA, self._d_AB = inter_ids
 
-    def Expand_cell(self, layer_index=0):
+    def Expand_cell(self, expansion_N = 150, layer_index=0):
         """
         Expand monolayer unit cell to create a supercell for moiré pattern analysis.
 
@@ -136,7 +136,7 @@ class TwistGeometry:
             atom_pos = self._mono_atom_pos_t[:, 0:2]
 
         # Expansion parameters
-        N = 150
+        N = expansion_N
         atom_number = np.shape(atom_pos)[0]
 
         # Initialize arrays
@@ -160,7 +160,7 @@ class TwistGeometry:
 
         return points, index
 
-    def cut_moire(self, points, index, Lm):
+    def cut_moire(self, points, index, Lm, icommensurate=True, eps=1e-10):
         """
         Filter points to those within the moiré unit cell.
 
@@ -185,16 +185,38 @@ class TwistGeometry:
         Transforms points to moiré lattice coordinates and selects those
         within the unit cell [0,1) x [0,1).
         """
-        # Transform to moiré lattice coordinates
+        # # Transform to moiré lattice coordinates
+        # points_base = np.dot(points, np.linalg.inv(Lm))
+        #
+        # # Select points within unit cell
+        # if icommensurate:
+        #     mask = (points_base[:, 0] >= 0) & (points_base[:, 0] < 1) & \
+        #            (points_base[:, 1] >= 0) & (points_base[:, 1] < 1)
+        # else:
+        #
+        #     mask = (points_base[:, 0] >= -0.5) & (points_base[:, 0] < 0.5) & \
+        #            (points_base[:, 1] >= -0.5) & (points_base[:, 1] < 0.5)
+        #
+        # filtered_points = points[mask]
+        # filtered_index = index[mask]
+        #
+        # return filtered_points, filtered_index
+
         points_base = np.dot(points, np.linalg.inv(Lm))
 
-        # Select points within unit cell
-        mask = (points_base[:, 0] >= 0) & (points_base[:, 0] < 1) & \
-               (points_base[:, 1] >= 0) & (points_base[:, 1] < 1)
+        if icommensurate:
+            pb = points_base
+            mask = ((pb[:, 0] >= 0.0 - eps) & (pb[:, 0] < 1.0 - eps) &
+                    (pb[:, 1] >= 0.0 - eps) & (pb[:, 1] < 1.0 - eps))
+            filtered_base = pb[mask]
+        else:
+            pb = points_base
+            mask = ((pb[:, 0] >= -0.5 - eps) & (pb[:, 0] < 0.5 - eps) &
+                    (pb[:, 1] >= -0.5 - eps) & (pb[:, 1] < 0.5 - eps))
+            filtered_base = pb[mask] + 0.5
 
-        filtered_points = points[mask]
+        filtered_points = np.dot(filtered_base, Lm)
         filtered_index = index[mask]
-
         return filtered_points, filtered_index
 
     def standardizing(self, Lm):
@@ -433,7 +455,7 @@ class TwistGeometry:
 
     def gen_structure(self, zero_point, lim=20, search=0, accurate=0.01,
                       iLmfromG=False, if_gen_pos=False, write_by_hand=None,
-                      if_plot=False):
+                      if_plot=False, icommensurate=True, cut_length=None):
         """
         Generate twisted bilayer atomic structure for a given twist angle.
 
@@ -467,6 +489,10 @@ class TwistGeometry:
             Manual selection of moiré lattice vectors (default: None).
         if_plot : bool, optional
             If True, plot intermediate results (default: False).
+        icommensurate: bool, optional
+            If True, The generated structure is required to be commensurable (default: True)
+        cut_length: float, optional
+            Valid at icommensurate=True, determines the size of the generated structure
 
         Returns
         -------
@@ -523,51 +549,61 @@ class TwistGeometry:
         down_points_use = np.dot(R_theta(-theta / 2), points_b.T).T
 
         # Determine moiré lattice
-        if search != 0:
-            # Check if zero points exist in both layers
-            mask_t = (points_t[:, 0] > -1e-2) & (points_t[:, 0] < 1e-2) & \
-                     (points_t[:, 1] > -1e-2) & (points_t[:, 1] < 1e-2)
-            mask_b = (points_b[:, 0] > -1e-2) & (points_b[:, 0] < 1e-2) & \
-                     (points_b[:, 1] > -1e-2) & (points_b[:, 1] < 1e-2)
+        if icommensurate:
+            if search != 0:
+                # Check if zero points exist in both layers
+                mask_t = (points_t[:, 0] > -1e-2) & (points_t[:, 0] < 1e-2) & \
+                         (points_t[:, 1] > -1e-2) & (points_t[:, 1] < 1e-2)
+                mask_b = (points_b[:, 0] > -1e-2) & (points_b[:, 0] < 1e-2) & \
+                         (points_b[:, 1] > -1e-2) & (points_b[:, 1] < 1e-2)
 
-            if np.any(mask_t) & np.any(mask_b):
-                # Use coincident point method
-                index_zero_t = index_t[mask_t]
-                index_zero_b = index_b[mask_b]
+                if np.any(mask_t) & np.any(mask_b):
+                    # Use coincident point method
+                    index_zero_t = index_t[mask_t]
+                    index_zero_b = index_b[mask_b]
 
-                mask_index_t = (index_t == index_zero_t[0])
-                mask_index_b = (index_b == index_zero_b[0])
-                up_points_use_1 = up_points_use[mask_index_t]
-                dw_points_use_1 = down_points_use[mask_index_b]
+                    mask_index_t = (index_t == index_zero_t[0])
+                    mask_index_b = (index_b == index_zero_b[0])
+                    up_points_use_1 = up_points_use[mask_index_t]
+                    dw_points_use_1 = down_points_use[mask_index_b]
 
-                Lm = self.coincide_lat(up_points_use_1, dw_points_use_1,
-                                       search, accuracy=accurate,
-                                       write_by_hand=write_by_hand)
+                    Lm = self.coincide_lat(up_points_use_1, dw_points_use_1,
+                                           search, accuracy=accurate,
+                                           write_by_hand=write_by_hand)
+                else:
+                    # Fall back to reciprocal space method
+                    Lm = self.from_set_gen_Lm(lim=lim, accurate=accurate,
+                                              iLmfromG=iLmfromG,
+                                              write_by_hand=write_by_hand)
             else:
-                # Fall back to reciprocal space method
+                # Use reciprocal space method
                 Lm = self.from_set_gen_Lm(lim=lim, accurate=accurate,
                                           iLmfromG=iLmfromG,
                                           write_by_hand=write_by_hand)
         else:
-            # Use reciprocal space method
-            Lm = self.from_set_gen_Lm(lim=lim, accurate=accurate,
-                                      iLmfromG=iLmfromG,
-                                      write_by_hand=write_by_hand)
+            if cut_length == None:
+                cut_length = lim * np.linalg.norm(self._mono_lat_t[0]) * 0.5
+            Lm = np.array([[1, 0],
+                           [0, 1]]) * cut_length
+
 
         # Store moiré lattice
         self._Lm = np.copy(Lm)
 
         # Apply small shifts to avoid edge cases, cut to moiré cell
-        if np.abs(np.linalg.norm(self._mono_lat_b[0]) -
-                  np.linalg.norm(self._mono_lat_t[0])) < 1e-3:
-            # For homostructures, try multiple shifts
-            small_shift = np.array([[0.0, 0.0],
-                                    [0.1, 0.0],
-                                    [0.0, 0.1],
-                                    [0.1, 0.1]])
+        if icommensurate:
+            if np.abs(np.linalg.norm(self._mono_lat_b[0]) -
+                      np.linalg.norm(self._mono_lat_t[0])) < 1e-3:
+                # For homostructures, try multiple shifts
+                small_shift = np.array([[0.0, 0.0],
+                                        [0.1, 0.0],
+                                        [0.0, 0.1],
+                                        [0.1, 0.1]])
+            else:
+                # For heterostructures, simpler approach
+                small_shift = np.array([[0.1, 0.1]])
         else:
-            # For heterostructures, simpler approach
-            small_shift = np.array([[0.1, 0.0]])
+            small_shift = np.array([[1e-8, 1e-8]])
 
         # Try different shifts to get equal number of atoms in both layers
         for i in range(len(small_shift)):
@@ -575,9 +611,9 @@ class TwistGeometry:
             down_points_use_shifted = np.around(down_points_use, 5) + small_shift[i]
 
             up_points_use2, index_up = self.cut_moire(up_points_use_shifted,
-                                                      index_t, Lm)
+                                                      index_t, Lm, icommensurate=icommensurate)
             down_points_use2, index_down = self.cut_moire(down_points_use_shifted,
-                                                          index_b, Lm)
+                                                          index_b, Lm, icommensurate=icommensurate)
 
             # Remove shift
             up_points_use2 = up_points_use2 - small_shift[i]
@@ -588,8 +624,12 @@ class TwistGeometry:
                 break
 
         # Apply out-of-plane relaxation
-        points_dz_t = self.out_of_plane_relax(up_points_use2)
-        points_dz_b = self.out_of_plane_relax(down_points_use2)
+        if icommensurate:
+            points_dz_t = self.out_of_plane_relax(up_points_use2)
+            points_dz_b = self.out_of_plane_relax(down_points_use2)
+        else:
+            points_dz_t = self._d_AA * np.ones((len(up_points_use2),), dtype=float)
+            points_dz_b = self._d_AA * np.ones((len(down_points_use2),), dtype=float)
 
         # Prepare z-coordinates
         mono_dz_t = self._mono_atom_pos_t[:, 2]
@@ -629,15 +669,15 @@ class TwistGeometry:
         Lm = np.vstack([Lm_2d, np.array([[0, 0, 40]])])  # 40 Å vacuum
 
         # Clean edge atoms
-        moire_points_temp = np.dot(moire_points, np.linalg.inv(Lm))
-        for i in range(len(moire_points_temp)):
-            for j in range(2):
-                if np.abs(moire_points_temp[i, j]) < 0.001:
-                    moire_points_temp[i, j] = 0
-                elif np.abs(moire_points_temp[i, j] - 1) < 0.001:
-                    moire_points_temp[i, j] = 0
-
-        moire_points = np.dot(moire_points_temp, Lm)
+        if icommensurate:
+            moire_points_temp = np.dot(moire_points, np.linalg.inv(Lm))
+            for i in range(len(moire_points_temp)):
+                for j in range(2):
+                    if np.abs(moire_points_temp[i, j]) < 0.001:
+                        moire_points_temp[i, j] = 0
+                    elif np.abs(moire_points_temp[i, j] - 1) < 0.001:
+                        moire_points_temp[i, j] = 0
+            moire_points = np.dot(moire_points_temp, Lm)
 
         # Store atomic names
         self._atom_name = []

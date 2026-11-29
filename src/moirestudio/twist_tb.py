@@ -1025,66 +1025,126 @@ class TwistTB:
         ----------
         path : list or numpy.ndarray
             High-symmetry k-points in reciprocal coordinates (Nx2 or Nx3 array).
-        nk : int
-            Total number of k-points along the entire path.
+
+        nk : int or sequence of int
+            - If int: total number of k-points along the entire path (old behavior).
+            - If sequence with length N-1: number of k-points on each segment
+              (including both end points of that segment).
+
+              Example:
+                  path = [G, K, M, G]   # 3 segments
+                  nk   = [41, 31, 51]
 
         Returns
         -------
         k_vec : numpy.ndarray
-            k-points along path (nk x 3 array).
+            k-points along path.
         k_dist : numpy.ndarray
             Cumulative distance along path for each k-point.
         k_node : numpy.ndarray
             Distance of each high-symmetry point along path.
-
-        Notes
-        -----
-        Uses metric from moiré reciprocal lattice for distance calculation.
-        Automatically adds z-component if input is 2D.
         """
-        # Convert to 3D if necessary
-        path_2d = np.array(path)
-        path_3d = np.zeros((len(path_2d), 3), dtype=float)
-        path_3d[:, 0:2] = path_2d[:, 0:2]
-        path = path_3d
+        # ---------- convert path to 3D ----------
+        path_arr = np.asarray(path, dtype=float)
+        if path_arr.ndim != 2 or path_arr.shape[1] not in (2, 3):
+            raise ValueError("path must be an (N,2) or (N,3) array")
 
-        # Calculate metric for distance
+        if path_arr.shape[1] == 2:
+            path_3d = np.zeros((len(path_arr), 3), dtype=float)
+            path_3d[:, 0:2] = path_arr
+            k_list = path_3d
+        else:
+            k_list = path_arr.copy()
+
+        n_nodes = k_list.shape[0]
+        n_seg = n_nodes - 1
+        if n_seg < 1:
+            raise ValueError("path must contain at least two points")
+
+        # ---------- metric ----------
         lat = self._Lm
-        k_list = path
         k_metric = np.linalg.inv(np.dot(lat, lat.T))
 
-        # Initialize arrays
-        k_node = np.zeros(k_list.shape[0], dtype=float)
-        k_dist = np.zeros(nk, dtype=float)
-        k_vec = np.zeros((nk, k_list.shape[1]), dtype=float)
-        k_vec[0] = k_list[0]
-
-        # Calculate distances between high-symmetry points
-        node_index = [0]
-        for i in range(1, k_list.shape[0]):
+        # ---------- node distances ----------
+        k_node = np.zeros(n_nodes, dtype=float)
+        seg_len = np.zeros(n_seg, dtype=float)
+        for i in range(1, n_nodes):
             dk = k_list[i] - k_list[i - 1]
             dklen = np.sqrt(np.dot(dk, np.dot(k_metric, dk)))
+            seg_len[i - 1] = dklen
             k_node[i] = k_node[i - 1] + dklen
 
-        # Determine k-point indices for high-symmetry points
-        for n in range(1, k_list.shape[0] - 1):
-            frac = k_node[n] / k_node[-1]
-            node_index.append(int(round(frac * (nk - 1))))
-        node_index.append(nk - 1)
+        # ---------- old mode: nk is total number ----------
+        if np.isscalar(nk):
+            nk = int(nk)
+            if nk < n_nodes:
+                raise ValueError("nk must be >= number of path nodes")
 
-        # Generate k-points along each segment
-        for ii in range(1, k_list.shape[0]):
-            n_i = node_index[ii - 1]
-            n_f = node_index[ii]
-            kd_i = k_node[ii - 1]
-            kd_f = k_node[ii]
-            k_i = k_list[ii - 1]
-            k_f = k_list[ii]
+            # keep old behavior: allocate points proportionally
+            node_index = [0]
+            for n in range(1, n_nodes - 1):
+                frac = k_node[n] / k_node[-1]
+                node_index.append(int(round(frac * (nk - 1))))
+            node_index.append(nk - 1)
 
-            for j in range(n_i, n_f + 1):
-                frac = float(j - n_i) / float(n_f - n_i)
-                k_dist[j] = kd_i + frac * (kd_f - kd_i)
-                k_vec[j] = k_i + frac * (k_f - k_i)
+            k_dist = np.zeros(nk, dtype=float)
+            k_vec = np.zeros((nk, k_list.shape[1]), dtype=float)
+            k_vec[0] = k_list[0]
+
+            for ii in range(1, n_nodes):
+                n_i = node_index[ii - 1]
+                n_f = node_index[ii]
+                kd_i = k_node[ii - 1]
+                kd_f = k_node[ii]
+                k_i = k_list[ii - 1]
+                k_f = k_list[ii]
+
+                if n_f == n_i:
+                    k_dist[n_i] = kd_i
+                    k_vec[n_i] = k_i
+                    continue
+
+                for j in range(n_i, n_f + 1):
+                    frac = float(j - n_i) / float(n_f - n_i)
+                    k_dist[j] = kd_i + frac * (kd_f - kd_i)
+                    k_vec[j] = k_i + frac * (k_f - k_i)
+
+        # ---------- new mode: nk is per-segment list ----------
+        else:
+            nk_list = np.asarray(nk, dtype=int)
+            if nk_list.ndim != 1 or len(nk_list) != n_seg:
+                raise ValueError(
+                    f"When nk is a sequence, its length must be number of segments = {n_seg}"
+                )
+            if np.any(nk_list < 2):
+                raise ValueError(
+                    "Each segment point count must be >= 2 because both endpoints are included"
+                )
+
+            k_vec_parts = []
+            k_dist_parts = []
+
+            for ii in range(n_seg):
+                npts = int(nk_list[ii])
+                k_i = k_list[ii]
+                k_f = k_list[ii + 1]
+                kd_i = k_node[ii]
+                kd_f = k_node[ii + 1]
+
+                frac = np.linspace(0.0, 1.0, npts)
+                one_k_vec = k_i[None, :] + frac[:, None] * (k_f - k_i)[None, :]
+                one_k_dist = kd_i + frac * (kd_f - kd_i)
+
+                # avoid duplicating the joint node between adjacent segments
+                if ii > 0:
+                    one_k_vec = one_k_vec[1:]
+                    one_k_dist = one_k_dist[1:]
+
+                k_vec_parts.append(one_k_vec)
+                k_dist_parts.append(one_k_dist)
+
+            k_vec = np.vstack(k_vec_parts)
+            k_dist = np.concatenate(k_dist_parts)
 
         self._k_points = k_vec
         return k_vec, k_dist, k_node

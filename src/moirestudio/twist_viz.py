@@ -175,7 +175,7 @@ def plot_band(
         k_dist = np.loadtxt(load / "k_dist.txt")
     else:
         evals, k_dist = read_band_file(filename=str(load) + "/" + "BAND.dat")
-    k_nodes = np.loadtxt(load / "k_node.txt")
+
 
     if ef != 0.0:
         evals = evals - ef
@@ -192,6 +192,12 @@ def plot_band(
     except:
         labels = None
 
+    try:
+        k_nodes = np.loadtxt(load / "k_node.txt")
+    except:
+        k_nodes = np.array([k_dist[0], k_dist[-1]])
+        print("Warning, k_node.txt file not found")
+
     # Set x-ticks and labels
     if labels is not None:
         ax.set_xticks(k_nodes)
@@ -200,6 +206,7 @@ def plot_band(
         ax.set_xticks(k_nodes)
 
     ax.set_xlim(k_nodes[0], k_nodes[-1])
+
 
     if ylim is not None:
         ax.set_ylim(*ylim)
@@ -564,10 +571,13 @@ def read_band_file(filename: str = "BAND.dat", tol: float = 1e-12) -> Tuple[np.n
     for b in range(1, nbands):
         kb = np.array(band_k[b], dtype=float)
         if not np.allclose(kb, k_dist, rtol=0.0, atol=tol):
-            raise ValueError(
-                f"k_dist mismatch between band 1 and band {b+1}. "
-                "This reader assumes the same k_dist for all bands."
-            )
+            if np.allclose(kb[::-1], k_dist, rtol=0.0, atol=tol):
+                band_e[b] = band_e[b][::-1]
+            else:
+                raise ValueError(
+                    f"k_dist mismatch between band 1 and band {b+1}. "
+                    "This reader assumes the same k_dist for all bands."
+                )
 
     evals = np.empty((nk, nbands), dtype=float)
     for b in range(nbands):

@@ -51,59 +51,240 @@ def read_fermi_energy(file_route: str) -> float:
 
 
 def read_POSCAR(
-    file_position: str, file_name: str, ifmodel: bool = False
-) -> Tuple[tb_model, Tuple[np.ndarray, np.ndarray, List[str]]]:
+    file_position: str,
+    file_name: str,
+    ifmodel: bool = False,
+    return_selective: bool = False,
+) -> Tuple:
     """
     Read structure information from a POSCAR file.
+
+    Features
+    --------
+    1. Supports optional "Selective dynamics" line.
+    2. Robustly detects coordinate type:
+       - Direct
+       - Cartesian
+       - KCartesian (treated as Cartesian)
+    3. Compatible with write_POSCAR:
+       - Properly handles POSCAR scale factor
+       - Returns atomic positions in fractional coordinates
 
     Args:
         file_position: Directory path containing the POSCAR file.
         file_name: Name of the POSCAR file.
         ifmodel: If True, return a tb_model object; otherwise return raw data.
+        return_selective: If True, also return selective dynamics flags
+            as an array of shape (N, 3), entries being 'T' or 'F'.
+            If the POSCAR does not contain Selective dynamics, returns None.
 
     Returns:
-        If ifmodel is True: tb_model object.
-        Otherwise: Tuple of (lattice vectors, atomic positions, atomic names).
+        Default behavior (same spirit as old version):
+            if ifmodel is False:
+                lat, atom_position, atom_name
+            if ifmodel is True:
+                use_model
+
+        If return_selective is True:
+            if ifmodel is False:
+                lat, atom_position, atom_name, selective_flags
+            if ifmodel is True:
+                use_model, selective_flags
+
+        Notes:
+            - lat has shape (3, 3)
+            - atom_position has shape (N, 3), in fractional coordinates
+            - atom_name is a list of length N
+            - selective_flags is either None or an array of shape (N, 3)
     """
-    file_route = file_position + "/" + file_name
-    lat = np.zeros((3, 3), dtype=float)
+    file_route = os.path.join(file_position, file_name)
+
     with open(file_route, "r") as file_data:
-        for i, line in enumerate(file_data):
-            if i < 2:
-                continue
-            elif (i >= 2) and (i <= 4):
-                values = line.split()
-                lat[i - 2] = np.array(
-                    [float(values[0]), float(values[1]), float(values[2])]
-                )
-            elif i == 5:
-                values = line.split()
-                atom_kind = []
-                for kind_i in range(len(values)):
-                    atom_kind.append(values[kind_i])
-            elif i == 6:
-                values = line.split()
-                atom_number = np.sum(np.array(values, dtype=int))
-                atom_number_per_kind = np.array(values, int)
-                atom_position = np.zeros((atom_number, 3), dtype=float)
-            elif i == 7:
-                if line == "Cartesian\n":
-                    car = 1
+        lines = [line.rstrip("\n") for line in file_data]
+
+    if len(lines) < 8:
+        raise ValueError(f"POSCAR file '{file_route}' is too short or malformed.")
+
+    def _next_nonempty_line(lines_list, start_idx):
+        """Return (idx, stripped_line) for the next non-empty line."""
+        idx = start_idx
+        while idx < len(lines_list):
+            stripped = lines_list[idx].strip()
+            if stripped != "":
+                return idx, stripped
+            idx += 1
+        raise ValueError("Unexpected end of POSCAR while reading.")
+
+    def _is_all_int_tokens(tokens):
+        """Check whether all tokens are integers."""
+        try:
+            _ = [int(x) for x in tokens]
+            return True
+        except ValueError:
+            return False
+
+    # ------------------------------------------------------------------
+    # 1. Comment line
+    # ------------------------------------------------------------------
+    comment = lines[0]  # kept for completeness, currently not returned
+
+    # ------------------------------------------------------------------
+    # 2. Scale factor
+    # ------------------------------------------------------------------
+    scale_tokens = lines[1].split()
+    if len(scale_tokens) == 0:
+        raise ValueError("Missing scale factor in POSCAR line 2.")
+    scale_factor = float(scale_tokens[0])
+    if scale_factor == 0:
+        raise ValueError("Scale factor in POSCAR must not be zero.")
+
+    # ------------------------------------------------------------------
+    # 3. Lattice vectors (stored lattice)
+    # ------------------------------------------------------------------
+    lat_raw = np.zeros((3, 3), dtype=float)
+    for i in range(3):
+        values = lines[2 + i].split()
+        if len(values) < 3:
+            raise ValueError(f"Invalid lattice vector line: '{lines[2 + i]}'")
+        lat_raw[i] = np.array(
+            [float(values[0]), float(values[1]), float(values[2])], dtype=float
+        )
+
+    # POSCAR convention:
+    # - If scale_factor > 0: actual lattice = scale_factor * stored lattice
+    # - If scale_factor < 0: |scale_factor| is the target cell volume
+    if scale_factor > 0:
+        lattice_scale = scale_factor
+    else:
+        raw_volume = abs(np.linalg.det(lat_raw))
+        if raw_volume == 0:
+            raise ValueError("Raw lattice volume is zero; invalid POSCAR lattice.")
+        lattice_scale = (abs(scale_factor) / raw_volume) ** (1.0 / 3.0)
+
+    lat = lat_raw * lattice_scale
+
+    # ------------------------------------------------------------------
+    # 4. Species names and counts
+    # ------------------------------------------------------------------
+    idx, line_now = _next_nonempty_line(lines, 5)
+    species_tokens = line_now.split()
+
+    # We assume VASP5-style POSCAR (species names explicitly written),
+    # which is fully compatible with the write_POSCAR provided earlier.
+    if _is_all_int_tokens(species_tokens):
+        raise ValueError(
+            "This reader currently expects VASP5-style POSCAR with species names "
+            "explicitly written. The current file seems to use old VASP4-style format."
+        )
+
+    atom_kind = species_tokens
+
+    idx, line_now = _next_nonempty_line(lines, idx + 1)
+    count_tokens = line_now.split()
+    if not _is_all_int_tokens(count_tokens):
+        raise ValueError("Atom count line is invalid in POSCAR.")
+    atom_number_per_kind = np.array([int(x) for x in count_tokens], dtype=int)
+    atom_number = int(np.sum(atom_number_per_kind))
+
+    # ------------------------------------------------------------------
+    # 5. Optional "Selective dynamics"
+    # ------------------------------------------------------------------
+    idx, line_now = _next_nonempty_line(lines, idx + 1)
+    line_lower = line_now.strip().lower()
+
+    selective_mode = False
+    if line_lower.startswith("s"):  # Selective dynamics
+        selective_mode = True
+        idx, line_now = _next_nonempty_line(lines, idx + 1)
+        line_lower = line_now.strip().lower()
+
+    # ------------------------------------------------------------------
+    # 6. Coordinate type
+    # ------------------------------------------------------------------
+    # VASP usually accepts:
+    # - Direct / D
+    # - Cartesian / C
+    # - KCartesian / K
+    if line_lower.startswith("d"):
+        coord_mode = "direct"
+    elif line_lower.startswith("c") or line_lower.startswith("k"):
+        coord_mode = "cartesian"
+    else:
+        raise ValueError(
+            f"Cannot identify coordinate type from line: '{line_now}'. "
+            "Expected Direct/Cartesian (or variants)."
+        )
+
+    # ------------------------------------------------------------------
+    # 7. Atomic positions (and optional selective flags)
+    # ------------------------------------------------------------------
+    atom_position = np.zeros((atom_number, 3), dtype=float)
+    selective_flags = None
+    if selective_mode:
+        selective_flags = np.empty((atom_number, 3), dtype="<U1")
+
+    read_atom_count = 0
+    current_idx = idx + 1
+
+    while read_atom_count < atom_number:
+        if current_idx >= len(lines):
+            raise ValueError(
+                f"POSCAR ended early: expected {atom_number} atoms, "
+                f"but only found {read_atom_count}."
+            )
+
+        line = lines[current_idx].strip()
+        current_idx += 1
+
+        if line == "":
+            continue
+
+        values = line.split()
+        if len(values) < 3:
+            raise ValueError(f"Invalid atomic position line: '{line}'")
+
+        atom_position[read_atom_count] = np.array(
+            [float(values[0]), float(values[1]), float(values[2])], dtype=float
+        )
+
+        if selective_mode:
+            # Standard selective dynamics format:
+            # x y z T/F T/F T/F [optional comment]
+            if len(values) >= 6:
+                flags = [values[3][0].upper(), values[4][0].upper(), values[5][0].upper()]
+                if all(flag in ["T", "F"] for flag in flags):
+                    selective_flags[read_atom_count] = flags
                 else:
-                    car = 0
+                    raise ValueError(
+                        f"Invalid selective dynamics flags in line: '{line}'"
+                    )
             else:
-                values = line.split()
-                if values == []:
-                    continue
-                atom_position[i - 8] = np.array(
-                    [float(values[0]), float(values[1]), float(values[2])]
+                raise ValueError(
+                    f"Selective dynamics is enabled, but flags are missing in line: '{line}'"
                 )
-    if car:
-        atom_position = np.dot(atom_position, np.linalg.inv(lat))
+
+        read_atom_count += 1
+
+    # ------------------------------------------------------------------
+    # 8. Convert Cartesian -> fractional if needed
+    # ------------------------------------------------------------------
+    # POSCAR convention: Cartesian coordinates are also scaled by the same scale factor.
+    if coord_mode == "cartesian":
+        atom_position_cart = atom_position * lattice_scale
+        atom_position = np.dot(atom_position_cart, np.linalg.inv(lat))
+        # equivalently: atom_position_cart @ inv(lat)
+
+    # ------------------------------------------------------------------
+    # 9. Expand atom names
+    # ------------------------------------------------------------------
     atom_name = []
     for i in range(len(atom_number_per_kind)):
-        for j in range(atom_number_per_kind[i]):
+        for _ in range(atom_number_per_kind[i]):
             atom_name.append(atom_kind[i])
+
+    # ------------------------------------------------------------------
+    # 10. Return as tb_model or raw data
+    # ------------------------------------------------------------------
     if ifmodel:
         atom_list = np.zeros((len(atom_position),), dtype=int) + 1
         use_model = tb_model(
@@ -115,9 +296,191 @@ def read_POSCAR(
             atom_position=atom_position,
             atom_name=atom_name,
         )
-        return use_model
+
+        if return_selective:
+            return use_model, selective_flags
+        else:
+            return use_model
     else:
-        return lat, atom_position, atom_name
+        if return_selective:
+            return lat, atom_position, atom_name, selective_flags
+        else:
+            return lat, atom_position, atom_name
+
+
+def write_POSCAR(
+    file_position: str,
+    file_name: str,
+    lat: Optional[np.ndarray] = None,
+    atom_position: Optional[np.ndarray] = None,
+    atom_name: Optional[List[str]] = None,
+    use_model: Optional[object] = None,
+    coordinate_type: str = "Direct",
+    comment: str = "Generated by MoireStudio",
+    scale_factor: float = 1.0,
+    wrap_direct: bool = False,
+) -> None:
+    """
+    Write structure information to a POSCAR file.
+
+    This function supports two input modes:
+    1. Provide lat, atom_position, atom_name directly.
+    2. Provide a model object (use_model) that contains these attributes.
+
+    Args:
+        file_position: Directory path to save the POSCAR file.
+        file_name: Output POSCAR file name.
+        lat: Lattice vectors, shape (3, 3).
+        atom_position: Atomic positions, shape (N, 3).
+            By convention in this function, these are fractional coordinates.
+        atom_name: Atomic species names, length N.
+        use_model: Model object containing structure info.
+            Expected attributes:
+                - lat
+                - atom_position (preferred) or orb
+                - atom_name
+        coordinate_type: "Direct" or "Cartesian".
+            If "Direct", atom_position is written as fractional coordinates.
+            If "Cartesian", atom_position is converted from fractional to Cartesian.
+        comment: First line of POSCAR.
+        scale_factor: POSCAR global scale factor.
+        wrap_direct: If True and coordinate_type == "Direct",
+            wrap fractional coordinates into [0, 1).
+
+    Returns:
+        None
+    """
+    # -----------------------------
+    # 1. Parse input data
+    # -----------------------------
+    if use_model is not None:
+        if lat is None:
+            if hasattr(use_model, "lat"):
+                lat = np.array(use_model.lat, dtype=float)
+            else:
+                raise ValueError("use_model does not contain attribute 'lat'.")
+
+        if atom_position is None:
+            if hasattr(use_model, "atom_position"):
+                atom_position = np.array(use_model.atom_position, dtype=float)
+            elif hasattr(use_model, "orb"):
+                atom_position = np.array(use_model.orb, dtype=float)
+            else:
+                raise ValueError(
+                    "use_model does not contain 'atom_position' or 'orb'."
+                )
+
+        if atom_name is None:
+            if hasattr(use_model, "atom_name"):
+                atom_name = list(use_model.atom_name)
+            else:
+                raise ValueError("use_model does not contain attribute 'atom_name'.")
+
+    if lat is None or atom_position is None or atom_name is None:
+        raise ValueError(
+            "You must provide either (lat, atom_position, atom_name) "
+            "or use_model containing them."
+        )
+
+    lat = np.array(lat, dtype=float)
+    atom_position = np.array(atom_position, dtype=float)
+    atom_name = list(atom_name)
+
+    # -----------------------------
+    # 2. Basic checks
+    # -----------------------------
+    if lat.shape != (3, 3):
+        raise ValueError(f"'lat' must have shape (3, 3), but got {lat.shape}.")
+
+    if atom_position.ndim != 2 or atom_position.shape[1] != 3:
+        raise ValueError(
+            f"'atom_position' must have shape (N, 3), but got {atom_position.shape}."
+        )
+
+    if len(atom_name) != len(atom_position):
+        raise ValueError(
+            f"Length of atom_name ({len(atom_name)}) does not match "
+            f"number of atoms ({len(atom_position)})."
+        )
+
+    if scale_factor == 0:
+        raise ValueError("scale_factor must not be zero.")
+
+    # -----------------------------
+    # 3. Group atoms by species
+    #    POSCAR usually writes atoms grouped by element
+    # -----------------------------
+    species_order = []
+    species_count_dict = {}
+
+    for name in atom_name:
+        if name not in species_count_dict:
+            species_order.append(name)
+            species_count_dict[name] = 1
+        else:
+            species_count_dict[name] += 1
+
+    atom_indices_sorted = []
+    for species in species_order:
+        for i, name in enumerate(atom_name):
+            if name == species:
+                atom_indices_sorted.append(i)
+
+    atom_position_sorted = atom_position[atom_indices_sorted]
+    atom_name_sorted = [atom_name[i] for i in atom_indices_sorted]
+    species_counts = [species_count_dict[s] for s in species_order]
+
+    # -----------------------------
+    # 4. Prepare coordinates to write
+    # -----------------------------
+    coord_flag = coordinate_type.strip().lower()
+    if coord_flag not in ["direct", "cartesian"]:
+        raise ValueError("coordinate_type must be 'Direct' or 'Cartesian'.")
+
+    # POSCAR rule:
+    # real lattice = scale_factor * written_lattice
+    # if Cartesian: real Cartesian position = scale_factor * written_position
+    # if Direct: direct coordinates are dimensionless, unaffected by scale_factor
+    lat_to_write = lat / scale_factor
+
+    if coord_flag == "direct":
+        pos_to_write = atom_position_sorted.copy()
+        if wrap_direct:
+            pos_to_write = pos_to_write - np.floor(pos_to_write)
+        coord_line = "Direct"
+    else:
+        # Convert fractional -> Cartesian
+        pos_cart = np.dot(atom_position_sorted, lat)
+        pos_to_write = pos_cart / scale_factor
+        coord_line = "Cartesian"
+
+    # -----------------------------
+    # 5. Write file
+    # -----------------------------
+    os.makedirs(file_position, exist_ok=True)
+    file_route = os.path.join(file_position, file_name)
+
+    with open(file_route, "w", newline="\n") as f:
+        f.write(f"{comment}\n")
+        f.write(f"{scale_factor:.16f}\n")
+
+        for i in range(3):
+            f.write(
+                f"{lat_to_write[i, 0]:20.16f} "
+                f"{lat_to_write[i, 1]:20.16f} "
+                f"{lat_to_write[i, 2]:20.16f}\n"
+            )
+
+        f.write(" ".join(species_order) + "\n")
+        f.write(" ".join(str(count) for count in species_counts) + "\n")
+        f.write(coord_line + "\n")
+
+        for i in range(len(pos_to_write)):
+            f.write(
+                f"{pos_to_write[i, 0]:20.16f} "
+                f"{pos_to_write[i, 1]:20.16f} "
+                f"{pos_to_write[i, 2]:20.16f}\n"
+            )
 
 
 class w90:
