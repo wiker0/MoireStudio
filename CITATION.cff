@@ -1,0 +1,85 @@
+cff-version: 1.2.0
+message: >-
+  If you use MoireStudio, please cite the three published papers listed in
+  README.md and CITATION.bib. The preferred citation is the CPC software paper.
+type: software
+title: MoireStudio
+version: 1.0.4
+authors:
+  - family-names: Yu
+    given-names: Junxi
+  - family-names: Liu
+    given-names: Yichen
+  - family-names: Liu
+    given-names: Cheng-Cheng
+repository-code: https://github.com/wiker0/MoireStudio
+url: https://github.com/wiker0/MoireStudio
+license: MIT
+preferred-citation:
+  type: article
+  title: "MoireStudio: A universal twisted electronic structure calculation package"
+  authors:
+    - family-names: Yu
+      given-names: Junxi
+    - family-names: Liu
+      given-names: Yichen
+    - family-names: Liu
+      given-names: Cheng-Cheng
+  journal: Computer Physics Communications
+  volume: "326"
+  start: "110216"
+  year: 2026
+  month: 9
+  doi: 10.1016/j.cpc.2026.110216
+  url: https://doi.org/10.1016/j.cpc.2026.110216
+references:
+  - type: article
+    title: General electronic structure calculation method for twisted systems
+    authors:
+      - family-names: Yu
+        given-names: Junxi
+      - family-names: Qian
+        given-names: Shifeng
+      - family-names: Liu
+        given-names: Cheng-Cheng
+    journal: Physical Review B
+    volume: "111"
+    issue: "7"
+    start: "075434"
+    year: 2025
+    month: 2
+    doi: 10.1103/PhysRevB.111.075434
+    url: https://doi.org/10.1103/PhysRevB.111.075434
+  - type: article
+    title: Theory of relaxation and its effects on the electronic structure in twisted systems
+    authors:
+      - family-names: Yu
+        given-names: Junxi
+      - family-names: Wang
+        given-names: Bingbing
+      - family-names: Liu
+        given-names: Cheng-Cheng
+    journal: Physical Review B
+    volume: "113"
+    issue: "24"
+    start: "245118"
+    year: 2026
+    month: 6
+    doi: 10.1103/393w-4sdt
+    url: https://doi.org/10.1103/393w-4sdt
+  - type: article
+    title: "MoireStudio: A universal twisted electronic structure calculation package"
+    authors:
+      - family-names: Yu
+        given-names: Junxi
+      - family-names: Liu
+        given-names: Yichen
+      - family-names: Liu
+        given-names: Cheng-Cheng
+    journal: Computer Physics Communications
+    volume: "326"
+    start: "110216"
+    year: 2026
+    month: 9
+    doi: 10.1016/j.cpc.2026.110216
+    url: https://doi.org/10.1016/j.cpc.2026.110216
